@@ -1,0 +1,9 @@
+build/
+out/
+*.o
+*.obj
+*.exe
+*.log.tmp
+.vs/
+.vscode/
+CMakeUserPresets.json

@@ -21,3 +21,45 @@ jobs:
       - name: Test
         # the SocketCAN test reports "skipped" here: there is no vcan0 in this job
         run: ctest --test-dir build --build-config Debug --output-on-failure
+
+  # Real SocketCAN sockets on a virtual CAN interface. Some runners do not ship the vcan kernel module;
+  # then the job says so with a warning and stops without a result for the vcan tests.
+  vcan:
+    name: SocketCAN on vcan0 (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+      - name: Create vcan0
+        id: vcan
+        run: |
+          sudo modprobe vcan || { sudo apt-get update && sudo apt-get install -y linux-modules-extra-$(uname -r) && sudo modprobe vcan; } || true
+          if sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::vcan is not available on this runner, the SocketCAN tests were not run"
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: SocketCAN tests
+        if: steps.vcan.outputs.available == 'true'
+        run: ctest --test-dir build --output-on-failure -R test_socketcan --no-tests=error
+      - name: ecu_sim and uds_cli against each other
+        if: steps.vcan.outputs.available == 'true'
+        run: VCAN_DEMO_LOG=$RUNNER_TEMP/session.candump scripts/vcan_demo.sh build vcan0
+      - name: Second opinion from the kernel's own ISO-TP
+        if: steps.vcan.outputs.available == 'true'
+        run: |
+          sudo modprobe can-isotp || true
+          rc=0
+          python3 scripts/kernel_isotp_check.py --ecu build/ecu_sim --interface vcan0 || rc=$?
+          if [ "$rc" -eq 77 ]; then echo "::warning::the kernel of this runner has no ISO-TP sockets, the cross-check was not run"; exit 0; fi
+          exit $rc
+      - name: Keep the recorded frames
+        if: steps.vcan.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: session-candump
+          path: ${{ runner.temp }}/session.candump

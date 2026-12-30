@@ -63,3 +63,28 @@ jobs:
         with:
           name: session-candump
           path: ${{ runner.temp }}/session.candump
+
+  # Needs read access to the (private) gateway repository: add the secret GATEWAY_READ_TOKEN to enable it.
+  # Without the secret the steps are skipped and the job stays green.
+  gateway-interop:
+    name: replay in cpp-can-gateway
+    runs-on: ubuntu-latest
+    env:
+      HAS_TOKEN: ${{ secrets.GATEWAY_READ_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: env.HAS_TOKEN == 'true'
+        with:
+          repository: laroyprado/cpp-can-gateway
+          path: gateway
+          token: ${{ secrets.GATEWAY_READ_TOKEN }}
+      - name: Build the simulator tools
+        if: env.HAS_TOKEN == 'true'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --target uds_cli
+      - name: Build the gateway (no SQLite, no tests)
+        if: env.HAS_TOKEN == 'true'
+        run: cmake -S gateway -B gateway/build -DCMAKE_BUILD_TYPE=Release -DCANGW_WITH_SQLITE=OFF -DCANGW_BUILD_TESTS=OFF && cmake --build gateway/build
+      - name: Replay
+        if: env.HAS_TOKEN == 'true'
+        run: python3 scripts/interop_gateway.py --cli build/uds_cli --gateway gateway/build/cangw

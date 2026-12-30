@@ -1,0 +1,24 @@
+# A typical diagnostic session. Run it with:
+#   uds_cli --bus virtual --ecu-trace --dtc P0217=09 --dtc U0100=08 --script examples/demo-session.txt
+echo identification (default session)
+read F190
+echo extended session and security access
+session 03
+unlock
+echo write a parameter (the flash write is slow: the ECU answers "response pending" first)
+write 0200 DEADBEEF
+read 0200
+echo long answer: 600 bytes, so ISO-TP needs flow control
+read 0300
+echo fault memory
+dtc
+clear
+dtc
+echo things that must be refused
+write F190 00
+read 9999
+raw 85 01
+echo reset: the session and the security access are gone afterwards
+reset
+sleep 200
+read F186
